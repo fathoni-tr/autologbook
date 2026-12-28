@@ -1,4 +1,6 @@
 # Autologbook
+<img width="1600" height="692" alt=" 2026-12-28 at 15 44 16" src="https://github.com/user-attachments/assets/a16c57b5-da69-40e1-a93b-6ed33fc593b5" />
+
 
 Isi logbook Word dari Telegram. Kirim foto dan kegiatan ke bot, atur tanggal dan jam lewat tombol, lalu tekan **Simpan**. Laptop Anda mengisi baris yang sesuai di file Word.
 
