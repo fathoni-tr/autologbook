@@ -1,0 +1,1591 @@
+{
+  "name": "Autologbook - Bot Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "0aca9fc0-956e-4906-a266-2f995d78d54a",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -224,
+        1056
+      ],
+      "webhookId": "ef2ae4ce-5862-444e-8339-d907d88b20ed"
+    },
+    {
+      "parameters": {
+        "jsCode": "const CFG = $('Pengaturan').first().json;\nconst ALLOWED = String(CFG.chat_id || '').trim();\nconst NL = String.fromCharCode(10);\nconst u = $('Telegram Trigger').first().json;\nconst out = (o) => [{ json: o }];\nconst pad = (n) => (n < 10 ? '0' : '') + n;\nconst today = new Date().toLocaleDateString('en-CA', { timeZone: CFG.timezone }).split('-').map(Number);\nconst DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];\nconst MONTHS = { januari: 1, februari: 2, maret: 3, april: 4, mei: 5, juni: 6, juli: 7, agustus: 8, september: 9, oktober: 10, november: 11, desember: 12 };\nconst dayOf = (y, mo, d) => new Date(Date.UTC(y, mo - 1, d));\nconst addDays = (dt, n) => new Date(dt.getTime() + n * 86400000);\nconst fmt = (dt) => pad(dt.getUTCDate()) + '/' + pad(dt.getUTCMonth() + 1) + '/' + dt.getUTCFullYear();\nconst todayDt = dayOf(today[0], today[1], today[2]);\nconst dayName = (tg) => { const p = tg.split('/'); return DAYS[dayOf(+p[2], +p[1], +p[0]).getUTCDay()]; };\nconst oneLine = (t) => t.split(NL).join(' ').split(String.fromCharCode(13)).join(' ');\nconst cleanText = (t) => {\n  let k = oneLine(t).replace(/[|]/g, ' ').replace(/&/g, ' dan ').replace(/[<>]/g, ' ').replace(/ {2,}/g, ' ').replace(/^[ ,:;-]+|[ ,:;-]+$/g, '');\n  if (k) k = k.charAt(0).toUpperCase() + k.slice(1);\n  return k;\n};\nconst HEAD = '📝 Draft logbook';\nconst panelText = (s, head, aw, noTag) => head + NL + NL + '📅 Tanggal: ' + s.tanggal + ' (' + dayName(s.tanggal) + ')' + NL + '🕗 Jam: ' + (s.jam_masuk ? s.jam_masuk + ' - ' + s.jam_pulang : 'default (tidak diubah)') + NL + '📋 Kegiatan: ' + (s.kegiatan || '(kosong)') + NL + '🖼 Foto: ' + s.photos + (noTag ? '' : NL + NL + '#k:' + s.key + '|m:' + s.mode + (aw ? '|a:' + aw : ''));\nconst readPanel = (t) => {\n  const g = (re) => { const m = re.exec(t); return m ? m[1] : ''; };\n  const tag = /#k:([^| ]+)[|]m:([a-z]+)(?:[|]a:([a-z]+))?/.exec(t) || [];\n  const jam = /Jam: ([0-9]{2}:[0-9]{2}) - ([0-9]{2}:[0-9]{2})/.exec(t);\n  let keg = g(/Kegiatan: (.*)/);\n  if (keg === '(kosong)') keg = '';\n  return { key: tag[1] || '', mode: tag[2] || 'auto', awaiting: tag[3] || '', tanggal: g(/Tanggal: ([0-9]{2}[/][0-9]{2}[/][0-9]{4})/), jam_masuk: jam ? jam[1] : '', jam_pulang: jam ? jam[2] : '', kegiatan: keg, photos: +g(/Foto: ([0-9]+)/) || 0 };\n};\nconst parseDate = (text) => {\n  let y = todayDt.getUTCFullYear(), mo = todayDt.getUTCMonth() + 1, d = todayDt.getUTCDate();\n  let explicit = false, hasYear = false, found = false, matched = null;\n  const m = /(?:tgl|tanggal)[.]? *([0-9]{1,2})[/.-]([0-9]{1,2})(?:[/.-]([0-9]{2,4}))?/i.exec(text) || /([0-9]{1,2})[/]([0-9]{1,2})(?:[/]([0-9]{2,4}))?/.exec(text);\n  if (m) {\n    matched = m; d = +m[1]; mo = +m[2]; explicit = true; found = true;\n    if (m[3]) { y = +m[3]; if (y < 100) y += 2000; hasYear = true; }\n  } else {\n    const nm = /([0-9]{1,2}) +(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)(?: +([0-9]{4}))?/i.exec(text);\n    if (nm) { matched = nm; d = +nm[1]; mo = MONTHS[nm[2].toLowerCase()]; explicit = true; found = true; if (nm[3]) { y = +nm[3]; hasYear = true; } }\n  }\n  let rest = text;\n  if (matched) {\n    rest = text.replace(matched[0], ' ');\n  } else {\n    const rel = /(kemarin lusa|kemarin|kemaren|hari ini)/i.exec(text);\n    if (rel) {\n      found = true;\n      rest = text.replace(rel[0], ' ');\n      const w = rel[1].toLowerCase();\n      const back = w === 'kemarin lusa' ? 2 : (w === 'hari ini' ? 0 : 1);\n      const t = addDays(todayDt, -back);\n      y = t.getUTCFullYear(); mo = t.getUTCMonth() + 1; d = t.getUTCDate();\n    }\n  }\n  if (explicit && !hasYear && dayOf(y, mo, d).getTime() < todayDt.getTime() - 120 * 86400000) y += 1;\n  const chk = dayOf(y, mo, d);\n  if (chk.getUTCFullYear() !== y || chk.getUTCMonth() !== mo - 1 || chk.getUTCDate() !== d) return { ok: false, found: found, rest: rest, tanggal: '' };\n  return { ok: true, found: found, rest: rest, tanggal: fmt(chk) };\n};\nconst parseJam = (text) => {\n  let jm = '', jp = '', rest = text;\n  let tm = /(?:jam *)?([0-9]{1,2})[:.]([0-9]{2}) *(?:-|–|s[/]d|sd|sampai) *([0-9]{1,2})[:.]([0-9]{2})/i.exec(text);\n  if (tm) {\n    jm = pad(+tm[1]) + ':' + tm[2]; jp = pad(+tm[3]) + ':' + tm[4]; rest = text.replace(tm[0], ' ');\n  } else {\n    tm = /(?:jam *)?([0-9]{1,2}) *(?:-|–|s[/]d|sd|sampai) *([0-9]{1,2})(?![0-9])/i.exec(text);\n    if (tm && /jam/i.test(tm[0])) { jm = pad(+tm[1]) + ':00'; jp = pad(+tm[2]) + ':00'; rest = text.replace(tm[0], ' '); }\n  }\n  return { jm: jm, jp: jp, rest: rest };\n};\nconst parseCaption = (raw) => {\n  let text = oneLine(raw).trim();\n  let mode = 'auto';\n  const mm = /^(timpa|tambah) *[:-]? */i.exec(text);\n  if (mm) { mode = mm[1].toLowerCase() === 'timpa' ? 'replace' : 'append'; text = text.slice(mm[0].length); }\n  const pd = parseDate(text);\n  const pj = parseJam(pd.rest);\n  return { ok: pd.ok || !pd.found, tanggal: pd.ok ? pd.tanggal : fmt(todayDt), badDate: pd.found && !pd.ok, jm: pj.jm, jp: pj.jp, kegiatan: cleanText(pj.rest), mode: mode };\n};\nconst HELP = 'Cara pakai:' + NL + '1. Kirim foto (boleh banyak) + caption opsional' + NL + '2. Atur tanggal, jam, kegiatan lewat tombol' + NL + '3. Tekan Simpan' + NL + NL + 'Caption bisa langsung: tgl 9/9 | 09:00-15:00 | Rapat mentor' + NL + 'Tanpa foto: kirim teks kegiatan atau /isi' + NL + NL + '/status - antrean' + NL + '/undo - batalkan isian terakhir';\n\nif (u.callback_query) {\n  const cq = u.callback_query;\n  const cchat = String(cq.message.chat.id);\n  if (cchat !== ALLOWED) return out({ action: 'ignore' });\n  const data = cq.data || '';\n  const base = { chat_id: cchat, query_id: cq.id, msg_id: cq.message.message_id };\n  const cm = /^([rac]):(.+)$/.exec(data);\n  if (cm) {\n    const map = { r: ['pending', 'replace', 'Diproses: timpa'], a: ['pending', 'append', 'Diproses: tambah'], c: ['cancelled', '', 'Dibatalkan'] };\n    return out(Object.assign({}, base, { action: 'conflict', group_key: cm[2], status: map[cm[1]][0], mode: map[cm[1]][1], answer: map[cm[1]][2] }));\n  }\n  const s = readPanel(cq.message.text || '');\n  if (!s.key || !s.tanggal) return out(Object.assign({}, base, { action: 'noop', answer: 'Panel sudah kedaluwarsa, kirim ulang.' }));\n  const st = Object.assign({}, s);\n  const edit = (action, extra) => out(Object.assign({}, base, st, { action: action, answer: '', text: panelText(st, HEAD, '') }, extra || {}));\n  if (data === 'dt:today') { st.tanggal = fmt(todayDt); return edit('cb_main'); }\n  if (data === 'dt:yest') { st.tanggal = fmt(addDays(todayDt, -1)); return edit('cb_main'); }\n  if (data.indexOf('dt:set:') === 0) {\n    const v = data.slice(7);\n    st.tanggal = v.slice(6, 8) + '/' + v.slice(4, 6) + '/' + v.slice(0, 4);\n    return edit('cb_main');\n  }\n  if (data === 'dt:menu') {\n    const ex = {};\n    for (let i = 0; i < 8; i++) {\n      const dt = addDays(todayDt, -i);\n      ex['d' + i + 'l'] = DAYS[dt.getUTCDay()] + ' ' + pad(dt.getUTCDate()) + '/' + pad(dt.getUTCMonth() + 1);\n      ex['d' + i + 'v'] = 'dt:set:' + dt.getUTCFullYear() + pad(dt.getUTCMonth() + 1) + pad(dt.getUTCDate());\n    }\n    return edit('cb_date', ex);\n  }\n  if (data === 'dt:type') return out(Object.assign({}, base, st, { action: 'prompt', text: panelText(st, '✍️ Balas pesan ini dengan TANGGAL (contoh: 9/9, 09/09/2026, kemarin)', 'tanggal') }));\n  if (data === 'kg:type') return out(Object.assign({}, base, st, { action: 'prompt', text: panelText(st, '✍️ Balas pesan ini dengan KEGIATAN', 'kegiatan') }));\n  if (data === 'kg:clear') { st.kegiatan = ''; return edit('cb_main'); }\n  if (data === 'kg:ai') {\n    if (!st.kegiatan) return out(Object.assign({}, base, { action: 'noop', answer: 'Isi kegiatan dulu.' }));\n    return edit('cb_ai');\n  }\n  if (data === 'jm:menu') return edit('cb_jam');\n  if (data === 'jm:def') { st.jam_masuk = ''; st.jam_pulang = ''; return edit('cb_main'); }\n  if (data.indexOf('jm:set:') === 0) {\n    const v = data.slice(7);\n    st.jam_masuk = v.slice(0, 2) + ':' + v.slice(2, 4); st.jam_pulang = v.slice(5, 7) + ':' + v.slice(7, 9);\n    return edit('cb_main');\n  }\n  if (data === 'jm:type') return out(Object.assign({}, base, st, { action: 'prompt', text: panelText(st, '✍️ Balas pesan ini dengan JAM (contoh: 09:00-15:00)', 'jam') }));\n  if (data === 'bk') return edit('cb_main');\n  if (data === 'ok') {\n    if (!st.kegiatan && !st.photos) return out(Object.assign({}, base, { action: 'noop', answer: 'Isi kegiatan atau kirim foto dulu.' }));\n    return edit('cb_save', { text: panelText(st, '⏳ Masuk antrean. Laptop akan mengisi logbook (±1 menit).', '', true) });\n  }\n  if (data === 'no') return edit('cb_cancel', { text: '❌ Draft dibatalkan.' });\n  return out(Object.assign({}, base, { action: 'noop', answer: '' }));\n}\n\nconst msg = u.message;\nif (!msg) return out({ action: 'ignore' });\nconst chat = String(msg.chat.id);\nconst raw = (msg.caption || msg.text || '').trim();\nif (/^[/](start|help)/i.test(raw)) {\n  const ok = chat === ALLOWED;\n  return out({ action: 'reply', chat_id: chat, reply: 'Chat ID kamu: ' + chat + (ok ? ' (terdaftar)' : ' (BELUM terdaftar)') + NL + NL + HELP });\n}\nif (chat !== ALLOWED) return out({ action: 'ignore' });\nif (/^[/]status/i.test(raw)) return out({ action: 'status', chat_id: chat });\nif (/^[/]undo/i.test(raw)) return out({ action: 'undo', chat_id: chat, kind: 'undo', message_id: msg.message_id, group_key: 'u' + msg.message_id, status: 'pending', note: '', received_ms: Date.now() });\n\nconst rt = msg.reply_to_message;\nif (rt && rt.text && rt.text.indexOf('|a:') >= 0 && msg.text) {\n  const s = readPanel(rt.text);\n  if (s.awaiting === 'kegiatan') {\n    s.kegiatan = cleanText(msg.text);\n  } else if (s.awaiting === 'tanggal') {\n    let pd = parseDate(msg.text);\n    if (!pd.found && /^ *[0-9]{1,2} *$/.test(msg.text)) pd = parseDate(msg.text.trim() + '/' + pad(todayDt.getUTCMonth() + 1));\n    if (!pd.ok || !pd.found) return out({ action: 'reply', chat_id: chat, reply: 'Tanggal tidak dikenali. Coba: 9/9, 09/09/2026, atau kemarin. Tekan tombol Tanggal lagi untuk mengulang.' });\n    s.tanggal = pd.tanggal;\n  } else if (s.awaiting === 'jam') {\n    const pj = parseJam(msg.text.indexOf('jam') >= 0 ? msg.text : 'jam ' + msg.text);\n    if (!pj.jm) return out({ action: 'reply', chat_id: chat, reply: 'Jam tidak dikenali. Contoh: 09:00-15:00. Tekan tombol Jam lagi untuk mengulang.' });\n    s.jam_masuk = pj.jm; s.jam_pulang = pj.jp;\n  }\n  return out({ action: 'panel_new', chat_id: chat, text: panelText(s, HEAD, '') });\n}\n\nlet fileId = '';\nif (msg.photo && msg.photo.length) fileId = msg.photo[msg.photo.length - 1].file_id;\nelse if (msg.document && /^image[/]/.test(msg.document.mime_type || '')) fileId = msg.document.file_id;\nconst pc = parseCaption(/^[/]isi/i.test(raw) ? '' : raw);\nif (pc.badDate) return out({ action: 'reply', chat_id: chat, reply: 'Tanggal di caption tidak valid. Kirim ulang, atau pakai tombol tanggal.' });\nif (fileId) {\n  const gk = msg.media_group_id ? String(msg.media_group_id) : 'm' + msg.message_id;\n  return out({ action: 'photo', chat_id: chat, kind: 'entry', message_id: msg.message_id, group_key: gk, tanggal: pc.tanggal, jam_masuk: pc.jm, jam_pulang: pc.jp, kegiatan: pc.kegiatan, file_id: fileId, mode: pc.mode, status: 'draft', note: '', received_ms: Date.now() });\n}\nif (!msg.text) return out({ action: 'ignore' });\nconst s2 = { key: 't' + msg.message_id, mode: pc.mode, tanggal: pc.tanggal, jam_masuk: pc.jm, jam_pulang: pc.jp, kegiatan: pc.kegiatan, photos: 0 };\nreturn out({ action: 'panel_new', chat_id: chat, text: panelText(s2, HEAD, '') });"
+      },
+      "id": "12609ac9-4c05-4973-af7a-c0bd13d2030a",
+      "name": "Parse update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        1056
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 15,
+        "output": "={{ (() => { const i = [\"reply\",\"photo\",\"panel_new\",\"prompt\",\"cb_main\",\"cb_date\",\"cb_jam\",\"cb_ai\",\"cb_save\",\"cb_cancel\",\"noop\",\"status\",\"undo\",\"conflict\"].indexOf($json.action); return i < 0 ? 14 : i; })() }}"
+      },
+      "id": "be6d467f-c6ff-4f6c-816a-a21f4480d7e1",
+      "name": "Route action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        448,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "3412f68c-c1b1-401e-a6d2-82d538d3f9d0",
+      "name": "Send reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1808,
+        528
+      ],
+      "webhookId": "4fda8378-d8c5-43b6-a638-0fa3088cf41d",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "kind": "={{ $json.kind }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "message_id": "={{ $json.message_id }}",
+            "group_key": "={{ $json.group_key }}",
+            "tanggal": "={{ $json.tanggal }}",
+            "jam_masuk": "={{ $json.jam_masuk }}",
+            "jam_pulang": "={{ $json.jam_pulang }}",
+            "kegiatan": "={{ $json.kegiatan }}",
+            "file_id": "={{ $json.file_id }}",
+            "mode": "={{ $json.mode }}",
+            "status": "draft",
+            "note": "",
+            "received_ms": "={{ $json.received_ms }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "d661fdd8-38a8-4474-b61a-27fb67e64f8d",
+      "name": "Save photo draft",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1808,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Parse update').first().json.group_key.charAt(0) === 'm' ? 0 : 2 }}"
+      },
+      "id": "51a5dfc9-d680-4e42-85a3-a48fcd350f48",
+      "name": "Wait album",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2096,
+        720
+      ],
+      "webhookId": "e6613011-3f79-4d5f-a650-a6a0d9960f27"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "group_key",
+              "keyValue": "={{ $(\"Parse update\").first().json.group_key }}"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "draft"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "f5c581c6-6ded-40c5-9135-4bbcc3807f4e",
+      "name": "Get group drafts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2320,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const NL = String.fromCharCode(10);\nconst DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];\nconst dayName = (tg) => { const p = tg.split('/'); return DAYS[new Date(Date.UTC(+p[2], +p[1] - 1, +p[0])).getUTCDay()]; };\nconst panelText = (s, head) => head + NL + NL + '📅 Tanggal: ' + s.tanggal + ' (' + dayName(s.tanggal) + ')' + NL + '🕗 Jam: ' + (s.jam_masuk ? s.jam_masuk + ' - ' + s.jam_pulang : 'default (tidak diubah)') + NL + '📋 Kegiatan: ' + (s.kegiatan || '(kosong)') + NL + '🖼 Foto: ' + s.photos + NL + NL + '#k:' + s.key + '|m:' + s.mode;\nconst p = $('Parse update').first().json;\nconst rows = $input.all().map((i) => i.json).filter((r) => r.id);\nif (!rows.length) return [];\nlet min = rows[0];\nfor (const r of rows) { if (r.message_id < min.message_id) min = r; }\nif (p.message_id !== min.message_id) return [];\nconst head = rows.find((r) => r.kegiatan) || min;\nconst s = { key: p.group_key, mode: head.mode || 'auto', tanggal: head.tanggal, jam_masuk: head.jam_masuk || '', jam_pulang: head.jam_pulang || '', kegiatan: head.kegiatan || '', photos: rows.length };\nreturn [{ json: { chat_id: p.chat_id, text: panelText(s, '📝 Draft logbook') } }];"
+      },
+      "id": "f4a3918c-eb52-4542-8365-031f4d3a644e",
+      "name": "Panel owner",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📅 Hari ini",
+                    "additionalFields": {
+                      "callback_data": "dt:today"
+                    }
+                  },
+                  {
+                    "text": "📅 Kemarin",
+                    "additionalFields": {
+                      "callback_data": "dt:yest"
+                    }
+                  },
+                  {
+                    "text": "🗓 Pilih tanggal",
+                    "additionalFields": {
+                      "callback_data": "dt:menu"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✍️ Isi kegiatan",
+                    "additionalFields": {
+                      "callback_data": "kg:type"
+                    }
+                  },
+                  {
+                    "text": "✨ Perhalus AI",
+                    "additionalFields": {
+                      "callback_data": "kg:ai"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🧹 Kosongkan",
+                    "additionalFields": {
+                      "callback_data": "kg:clear"
+                    }
+                  },
+                  {
+                    "text": "🕗 Jam",
+                    "additionalFields": {
+                      "callback_data": "jm:menu"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Simpan",
+                    "additionalFields": {
+                      "callback_data": "ok"
+                    }
+                  },
+                  {
+                    "text": "❌ Batal",
+                    "additionalFields": {
+                      "callback_data": "no"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "eb1f769d-11e6-4173-a985-5518c850f6f3",
+      "name": "Send panel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2768,
+        800
+      ],
+      "webhookId": "b3f61ee6-3b94-4151-bc32-23c81df66b1a",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "forceReply",
+        "forceReply": {
+          "force_reply": true
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "563e7fb9-546e-4a73-af65-22fcbb897dbd",
+      "name": "Send prompt",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2032,
+        1104
+      ],
+      "webhookId": "3a51445e-b08a-4f1f-a31a-7163ad82b9f2",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $json.chat_id }}",
+        "messageId": "={{ $json.msg_id }}",
+        "replyMarkup": "inlineKeyboard",
+        "text": "={{ $json.text }}",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📅 Hari ini",
+                    "additionalFields": {
+                      "callback_data": "dt:today"
+                    }
+                  },
+                  {
+                    "text": "📅 Kemarin",
+                    "additionalFields": {
+                      "callback_data": "dt:yest"
+                    }
+                  },
+                  {
+                    "text": "🗓 Pilih tanggal",
+                    "additionalFields": {
+                      "callback_data": "dt:menu"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✍️ Isi kegiatan",
+                    "additionalFields": {
+                      "callback_data": "kg:type"
+                    }
+                  },
+                  {
+                    "text": "✨ Perhalus AI",
+                    "additionalFields": {
+                      "callback_data": "kg:ai"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "🧹 Kosongkan",
+                    "additionalFields": {
+                      "callback_data": "kg:clear"
+                    }
+                  },
+                  {
+                    "text": "🕗 Jam",
+                    "additionalFields": {
+                      "callback_data": "jm:menu"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Simpan",
+                    "additionalFields": {
+                      "callback_data": "ok"
+                    }
+                  },
+                  {
+                    "text": "❌ Batal",
+                    "additionalFields": {
+                      "callback_data": "no"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "98dd6f60-6b89-4b44-af60-e390c8d1a879",
+      "name": "Edit panel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2032,
+        912
+      ],
+      "webhookId": "4e5fa2f0-3925-43d6-bb7d-f738135235fb",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $(\"Parse update\").first().json.query_id }}",
+        "additionalFields": {
+          "text": "={{ $(\"Parse update\").first().json.answer || \"\" }}"
+        }
+      },
+      "id": "e43208ac-3298-4e1b-a798-3dcc598c5ead",
+      "name": "Answer tap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        736,
+        1344
+      ],
+      "executeOnce": true,
+      "webhookId": "cb3c54da-ff02-4c5f-9df6-738b7c825aa1",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $json.chat_id }}",
+        "messageId": "={{ $json.msg_id }}",
+        "replyMarkup": "inlineKeyboard",
+        "text": "={{ $json.text }}",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.d0l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d0v }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.d1l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d1v }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.d2l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d2v }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.d3l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d3v }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.d4l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d4v }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.d5l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d5v }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.d6l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d6v }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.d7l }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.d7v }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⌨️ Ketik tanggal",
+                    "additionalFields": {
+                      "callback_data": "dt:type"
+                    }
+                  },
+                  {
+                    "text": "⬅️ Kembali",
+                    "additionalFields": {
+                      "callback_data": "bk"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "bd9bcca6-8274-4fcb-a840-1c53d7cabf23",
+      "name": "Edit panel date",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        736,
+        768
+      ],
+      "webhookId": "0fd67ac0-96d5-4fcb-a292-e28088606974",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $json.chat_id }}",
+        "messageId": "={{ $json.msg_id }}",
+        "replyMarkup": "inlineKeyboard",
+        "text": "={{ $json.text }}",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Default (tidak diubah)",
+                    "additionalFields": {
+                      "callback_data": "jm:def"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "08:00-16:00",
+                    "additionalFields": {
+                      "callback_data": "jm:set:0800-1600"
+                    }
+                  },
+                  {
+                    "text": "08:00-17:00",
+                    "additionalFields": {
+                      "callback_data": "jm:set:0800-1700"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "09:00-15:00",
+                    "additionalFields": {
+                      "callback_data": "jm:set:0900-1500"
+                    }
+                  },
+                  {
+                    "text": "09:00-17:00",
+                    "additionalFields": {
+                      "callback_data": "jm:set:0900-1700"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "⌨️ Ketik jam",
+                    "additionalFields": {
+                      "callback_data": "jm:type"
+                    }
+                  },
+                  {
+                    "text": "⬅️ Kembali",
+                    "additionalFields": {
+                      "callback_data": "bk"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "41577d0e-98f4-4a82-855a-8b871c1cb049",
+      "name": "Edit panel jam",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        736,
+        960
+      ],
+      "webhookId": "b2d4387d-ad96-472b-9a46-328636d76731",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.kegiatan }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "systemMessage": "=Kamu penulis logbook kegiatan. Konteks penulis: {{ $('Pengaturan').first().json.konteks_ai }}. Ubah catatan singkat pengguna menjadi SATU kalimat kegiatan logbook dalam bahasa Indonesia formal, diawali kata kerja aktif (Mengikuti, Mempelajari, Membuat, Melakukan, Menyusun, Mengembangkan, dst), maksimal 30 kata. Aturan: jangan menambah fakta, angka, nama orang, atau hasil yang tidak ada di catatan; pertahankan istilah teknis dan nama proyek persis; jika catatan sudah baik cukup rapikan. Keluarkan hanya kalimatnya, tanpa tanda kutip atau penjelasan.",
+          "maxOutputTokens": 2000,
+          "temperature": 0.2
+        }
+      },
+      "id": "96d50214-0659-404a-819f-81b3a5a82098",
+      "name": "Perhalus caption",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        1152
+      ],
+      "onError": "continueRegularOutput",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const NL = String.fromCharCode(10);\nconst DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];\nconst dayName = (tg) => { const p = tg.split('/'); return DAYS[new Date(Date.UTC(+p[2], +p[1] - 1, +p[0])).getUTCDay()]; };\nconst panelText = (s, head) => head + NL + NL + '📅 Tanggal: ' + s.tanggal + ' (' + dayName(s.tanggal) + ')' + NL + '🕗 Jam: ' + (s.jam_masuk ? s.jam_masuk + ' - ' + s.jam_pulang : 'default (tidak diubah)') + NL + '📋 Kegiatan: ' + (s.kegiatan || '(kosong)') + NL + '🖼 Foto: ' + s.photos + NL + NL + '#k:' + s.key + '|m:' + s.mode;\nconst b = $('Parse update').first().json;\nconst r = $input.first().json || {};\nlet t = '';\ntry {\n  const parts = r.content && r.content.parts ? r.content.parts : [];\n  t = parts.map((x) => x.text || '').join('').trim();\n} catch (e) {\n  t = '';\n}\nconst Q = [34, 39, 96];\nwhile (t.length && Q.indexOf(t.charCodeAt(0)) >= 0) t = t.slice(1);\nwhile (t.length && Q.indexOf(t.charCodeAt(t.length - 1)) >= 0) t = t.slice(0, -1);\nt = t.split(NL).join(' ').replace(/&/g, ' dan ').replace(/[<>|]/g, ' ').replace(/ {2,}/g, ' ').trim();\nconst ok = t.length >= 5 && t.length <= 400;\nconst kegiatan = ok ? t : b.kegiatan;\nconst s = { key: b.key, mode: b.mode, tanggal: b.tanggal, jam_masuk: b.jam_masuk, jam_pulang: b.jam_pulang, kegiatan: kegiatan, photos: b.photos };\nreturn [{ json: Object.assign({}, b, { kegiatan: kegiatan, text: panelText(s, '📝 Draft logbook') }) }];"
+      },
+      "id": "68e71417-7299-4910-8845-46c4d5d2fb46",
+      "name": "Apply AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "group_key",
+              "keyValue": "={{ $(\"Parse update\").first().json.key }}"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "draft"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "a23d1433-a0fd-46b8-80ee-4164ef3a2d87",
+      "name": "Get draft rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        1520
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const n = $input.all().filter((i) => i.json.id).length;\nreturn [{ json: { n: n } }];"
+      },
+      "id": "f5cdc9fe-5338-4338-9913-74d6425fa51a",
+      "name": "Count rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        1520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.n }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bac6fd73-5b44-4cf7-8eb3-0db7d7ee5354",
+      "name": "Ada foto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2112,
+        1520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "group_key",
+              "keyValue": "={{ $(\"Parse update\").first().json.key }}"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "draft"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "tanggal": "={{ $(\"Parse update\").first().json.tanggal }}",
+            "jam_masuk": "={{ $(\"Parse update\").first().json.jam_masuk }}",
+            "jam_pulang": "={{ $(\"Parse update\").first().json.jam_pulang }}",
+            "kegiatan": "={{ $(\"Parse update\").first().json.kegiatan }}",
+            "status": "pending",
+            "received_ms": "={{ Date.now() }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "63adeb4c-787b-4718-a549-76248a972d8b",
+      "name": "Finalize photo rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2368,
+        1088
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $(\"Parse update\").first().json.chat_id }}",
+        "messageId": "={{ $(\"Parse update\").first().json.msg_id }}",
+        "text": "={{ $(\"Parse update\").first().json.text }}",
+        "additionalFields": {}
+      },
+      "id": "8a1f5ca9-ac58-4e32-a58a-cfa3e2a655f5",
+      "name": "Edit panel final",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3328,
+        1056
+      ],
+      "executeOnce": true,
+      "webhookId": "1dd41fe9-ab8b-4cfa-957d-823be8d391c8",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "kind": "entry",
+            "chat_id": "={{ $(\"Parse update\").first().json.chat_id }}",
+            "message_id": "={{ $(\"Parse update\").first().json.msg_id }}",
+            "group_key": "={{ $(\"Parse update\").first().json.key }}",
+            "tanggal": "={{ $(\"Parse update\").first().json.tanggal }}",
+            "jam_masuk": "={{ $(\"Parse update\").first().json.jam_masuk }}",
+            "jam_pulang": "={{ $(\"Parse update\").first().json.jam_pulang }}",
+            "kegiatan": "={{ $(\"Parse update\").first().json.kegiatan }}",
+            "file_id": "",
+            "mode": "={{ $(\"Parse update\").first().json.mode }}",
+            "status": "pending",
+            "note": "",
+            "received_ms": "={{ Date.now() }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "953fe836-022c-420d-8e02-86dac0900ffc",
+      "name": "Queue text entry",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3104,
+        1056
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "group_key",
+              "keyValue": "={{ $(\"Parse update\").first().json.key }}"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "draft"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "status": "cancelled"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "7446d2ad-f3f0-4b87-a07d-2721332ea51e",
+      "name": "Cancel draft rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3104,
+        1248
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "keyValue": "pending"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "a5a7c3b0-84ec-41ba-a78a-44c4276353e7",
+      "name": "Get pending",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        1712
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json).filter((r) => r.id);\nconst groups = {};\nfor (const r of rows) groups[r.group_key] = true;\nconst n = Object.keys(groups).length;\nconst chat = $('Parse update').first().json.chat_id;\nconst reply = n === 0 ? 'Antrean kosong. Semua entri sudah masuk ke logbook.' : n + ' entri menunggu laptop (' + rows.length + ' baris). Akan diproses otomatis saat laptop menyala.';\nreturn [{ json: { chat_id: chat, reply: reply } }];"
+      },
+      "id": "eafd322b-2910-4f97-830a-5d812ae1a57c",
+      "name": "Status text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        1712
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "a42882e8-1b19-4afc-b531-ff3b85711b70",
+      "name": "Send status",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2112,
+        1712
+      ],
+      "webhookId": "bee00775-27fd-4e44-a815-7368dc2229cc",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "kind": "undo",
+            "chat_id": "={{ $json.chat_id }}",
+            "message_id": "={{ $json.message_id }}",
+            "group_key": "={{ $json.group_key }}",
+            "status": "pending",
+            "mode": "auto",
+            "note": "",
+            "received_ms": "={{ $json.received_ms }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "c83f4124-47df-4cc2-bfd3-14ee15770aa8",
+      "name": "Queue undo",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        1904
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Parse update\").first().json.chat_id }}",
+        "text": "↩️ Undo diminta. Laptop akan mengembalikan logbook ke backup terakhir (±1 menit).",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "654a1d14-42ad-4d66-b259-a03277601336",
+      "name": "Ack undo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1888,
+        1904
+      ],
+      "webhookId": "d7723ba2-aef4-44bd-86c0-fcff6af8db9e",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "autologbook_queue"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "group_key",
+              "keyValue": "={{ $(\"Parse update\").first().json.group_key }}"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "conflict"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "status": "={{ $(\"Parse update\").first().json.status }}",
+            "mode": "={{ $(\"Parse update\").first().json.mode }}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "a9083d1d-faf6-4a3a-9fc3-695d297b571e",
+      "name": "Apply choice",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        1328
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const q = $('Telegram Trigger').first().json.callback_query;\nconst NL = String.fromCharCode(10);\nconst st = $('Parse update').first().json;\nconst head = (q.message.text || '').split(NL + NL)[0];\nlet t = '';\nif (st.status === 'cancelled') t = '❌ Dibatalkan. Tidak ada perubahan pada logbook.';\nelse if (st.mode === 'replace') t = '🔁 Timpa dipilih: teks dan foto lama di baris ini diganti dengan yang baru.' + NL + '⏳ Menunggu laptop mengisi (±1 menit), notif menyusul.';\nelse t = '➕ Tambah dipilih: teks lama tetap, kegiatan baru ditambahkan di bawahnya, dan foto baru ditambahkan di bawah foto lama.' + NL + '⏳ Menunggu laptop mengisi (±1 menit), notif menyusul.';\nreturn [{ json: { chat_id: st.chat_id, msg_id: st.msg_id, text: head + NL + NL + t } }];"
+      },
+      "id": "65282d14-fce6-4b11-91a4-09767bc2d463",
+      "name": "Conflict msg",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        1328
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $json.chat_id }}",
+        "messageId": "={{ $json.msg_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "1cdf6432-06e2-4252-9de2-89da6dea1fd8",
+      "name": "Edit conflict msg",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2112,
+        1328
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 300,
+      "webhookId": "a17c9ea0-0167-4d23-a4bc-a985c2c936be",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "chat_id",
+              "name": "chat_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "timezone",
+              "name": "timezone",
+              "value": "Asia/Jakarta",
+              "type": "string"
+            },
+            {
+              "id": "konteks_ai",
+              "name": "konteks_ai",
+              "value": "mahasiswa magang",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1ff5dc37-3c80-4e97-8ce9-8fd4154db09f",
+      "name": "Pengaturan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        1056
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "2edbad06-55a9-496e-ac5d-a2213c45ab71",
+      "name": "Siapkan Tabel",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "autologbook_queue",
+        "columns": {
+          "column": [
+            {
+              "name": "kind",
+              "type": "string"
+            },
+            {
+              "name": "chat_id",
+              "type": "string"
+            },
+            {
+              "name": "message_id",
+              "type": "number"
+            },
+            {
+              "name": "group_key",
+              "type": "string"
+            },
+            {
+              "name": "tanggal",
+              "type": "string"
+            },
+            {
+              "name": "jam_masuk",
+              "type": "string"
+            },
+            {
+              "name": "jam_pulang",
+              "type": "string"
+            },
+            {
+              "name": "kegiatan",
+              "type": "string"
+            },
+            {
+              "name": "file_id",
+              "type": "string"
+            },
+            {
+              "name": "mode",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "note",
+              "type": "string"
+            },
+            {
+              "name": "received_ms",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "05ee5571-a358-4e58-bf89-2d0f1f93fb04",
+      "name": "Buat tabel antrean",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Autologbook: bot Telegram\n1. Jalankan **Siapkan Tabel** sekali.\n2. Pilih credential Telegram di semua node Telegram.\n3. Aktifkan workflow, kirim /start ke bot, lalu isi Chat ID di node **Pengaturan**.\n4. Opsional: aktifkan node **Perhalus caption** dan pilih credential Gemini.",
+        "height": 240,
+        "width": 640,
+        "color": 4
+      },
+      "id": "41f48d4d-a321-4220-9a57-0b9c1e32333f",
+      "name": "Baca Dulu",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        496
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Pengaturan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse update": {
+      "main": [
+        [
+          {
+            "node": "Route action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route action": {
+      "main": [
+        [
+          {
+            "node": "Send reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save photo draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send panel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit panel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit panel date",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit panel jam",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Perhalus caption",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get draft rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cancel draft rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer tap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get pending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue undo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apply choice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save photo draft": {
+      "main": [
+        [
+          {
+            "node": "Wait album",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait album": {
+      "main": [
+        [
+          {
+            "node": "Get group drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get group drafts": {
+      "main": [
+        [
+          {
+            "node": "Panel owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Panel owner": {
+      "main": [
+        [
+          {
+            "node": "Send panel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perhalus caption": {
+      "main": [
+        [
+          {
+            "node": "Apply AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply AI": {
+      "main": [
+        [
+          {
+            "node": "Edit panel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get draft rows": {
+      "main": [
+        [
+          {
+            "node": "Count rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count rows": {
+      "main": [
+        [
+          {
+            "node": "Ada foto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ada foto?": {
+      "main": [
+        [
+          {
+            "node": "Finalize photo rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue text entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize photo rows": {
+      "main": [
+        [
+          {
+            "node": "Edit panel final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue text entry": {
+      "main": [
+        [
+          {
+            "node": "Edit panel final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel draft rows": {
+      "main": [
+        [
+          {
+            "node": "Edit panel final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get pending": {
+      "main": [
+        [
+          {
+            "node": "Status text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status text": {
+      "main": [
+        [
+          {
+            "node": "Send status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue undo": {
+      "main": [
+        [
+          {
+            "node": "Ack undo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply choice": {
+      "main": [
+        [
+          {
+            "node": "Conflict msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conflict msg": {
+      "main": [
+        [
+          {
+            "node": "Edit conflict msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pengaturan": {
+      "main": [
+        [
+          {
+            "node": "Parse update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan Tabel": {
+      "main": [
+        [
+          {
+            "node": "Buat tabel antrean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

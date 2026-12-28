@@ -1,0 +1,15 @@
+# Salin menjadi config.yaml, lalu isi. Jangan pernah commit atau bagikan config.yaml.
+bot_token: ""                 # token dari @BotFather
+webhook_base: "https://n8n.example.com"
+agent_token: ""               # sama dengan credential Header Auth di n8n
+docx_path: "~/Documents/Logbook.docx"
+backup_dir: ""                # kosong = folder logbook_backup di sebelah file Word
+
+table: 1                      # tabel ke berapa di dokumen
+photo_width_cm: 4.95
+columns:                      # nomor kolom dari kiri, mulai 1. Isi 0 kalau kolomnya tidak ada
+  tanggal: 2                  # wajib
+  jam_masuk: 3
+  jam_pulang: 4
+  kegiatan: 5                 # wajib
+  bukti: 6                    # kolom foto
